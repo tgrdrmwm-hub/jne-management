@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { getTodayWIB } from '../utils/format';
 
 const LOCAL_STORAGE_KEY = 'laporan_keuangan_local_data';
 
@@ -139,7 +140,7 @@ export const omsetService = {
       bayar_customer: payload.bayar_customer
     });
 
-    const todayDate = new Date().toISOString().split('T')[0];
+    const todayDate = getTodayWIB();
     const namaKantor = payload.nama_kantor?.trim() || 'JNE Ngemplak';
 
     // Struktur Kolom Bersih Sesuai Form Web
@@ -292,7 +293,7 @@ export const omsetService = {
       });
 
       return {
-        tanggal: r.tanggal || new Date().toISOString().split('T')[0],
+        tanggal: r.tanggal || getTodayWIB(),
         nama_kantor: r.nama_kantor || 'JNE Ngemplak',
         hasil_transaksi: breakdown.hasil_transaksi,
         asuransi: breakdown.asuransi,

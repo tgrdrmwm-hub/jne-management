@@ -1,5 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { aktivitasService } from './aktivitasService';
+import { poinService } from './poinService';
+import { getTodayWIB } from '../utils/format';
 
 // Local storage key untuk caching shift absensi jika kolom belum ada di database Supabase
 const SHIFT_CACHE_KEY = 'jne_absensi_shift_map';
@@ -114,7 +116,7 @@ export const absensiService = {
       } else {
         rawData = data || [];
       }
-    } catch (err) {
+    } catch {
       // Query cadangan murni
       const { data: fallbackData, error: errFallback } = await supabase
         .from('absensi')
@@ -168,7 +170,7 @@ export const absensiService = {
 
     try {
       const now = new Date();
-      const tanggal = now.toISOString().split('T')[0];
+      const tanggal = getTodayWIB(now);
       const jamMasuk = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       // Cek sudah clock in hari ini
@@ -281,7 +283,7 @@ export const absensiService = {
 
     try {
       const now = new Date();
-      const tanggal = now.toISOString().split('T')[0];
+      const tanggal = getTodayWIB(now);
       const jamKeluar = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       // Cari data clock in hari ini
@@ -710,9 +712,9 @@ export const absensiService = {
     shiftMap[id] = shiftLabel;
     saveShiftMap(shiftMap);
 
-    // Sinkronisasi riwayat poin
+    // Sinkronisasi riwayat poin (hanya aktif jika skema poin diaktifkan)
     const targetUserId = updatedData?.karyawan_id || data.karyawan_id;
-    if (targetUserId) {
+    if (targetUserId && poinService.isPoinEnabled()) {
       try {
         const { data: existingPoin } = await supabase
           .from('riwayat_poin')

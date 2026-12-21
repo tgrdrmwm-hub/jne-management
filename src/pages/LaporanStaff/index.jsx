@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 
 const LaporanStaff = () => {
@@ -191,7 +191,7 @@ const LaporanStaff = () => {
       r.deskripsi
     ]);
 
-    doc.autoTable({
+    autoTable(doc, {
       head: [['No', 'Waktu', 'Nama Staff', 'Kegiatan', 'Status', 'Deskripsi']],
       body: tableData,
       startY: 28,

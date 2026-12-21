@@ -178,7 +178,7 @@ const LaporanHarian = () => {
     const worksheet = XLSX.utils.json_to_sheet(worksheetData);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Laporan Harian");
-    const dateStr = new Date().toISOString().split('T')[0];
+    const dateStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
     XLSX.writeFile(workbook, `Laporan_Harian_JNE_${dateStr}.csv`, { bookType: 'csv' });
 
     Swal.fire({

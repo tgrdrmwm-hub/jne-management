@@ -74,34 +74,37 @@ const Header = ({ toggleSidebar }) => {
   }, [profileData]);
 
   // Sinkronisasi data user dari DB & localStorage
+  const userId = user?.id;
   useEffect(() => {
     const fetchFreshProfile = async () => {
-      const targetId = user?.id || profileData?.id;
-      if (!targetId) return;
+      if (!userId) return;
 
       try {
         const { data: dbUser } = await supabase
           .from('users')
           .select('id, name, username, role, no_telepon, email_pribadi, kontak_darurat_nama, kontak_darurat_nomor, kontak_darurat_hubungan, shift')
-          .eq('id', targetId)
+          .eq('id', userId)
           .maybeSingle();
 
         if (dbUser) {
           let cached = {};
+          let prev = {};
           try {
             const rawCache = localStorage.getItem('staff_biodata_local_cache');
-            if (rawCache) cached = JSON.parse(rawCache)[targetId] || {};
+            if (rawCache) cached = JSON.parse(rawCache)[userId] || {};
+            const rawPrev = localStorage.getItem('user');
+            if (rawPrev) prev = JSON.parse(rawPrev) || {};
           } catch {}
 
           const merged = {
-            ...profileData,
+            ...prev,
             ...dbUser,
-            no_telepon: dbUser.no_telepon || cached.no_telepon || profileData.no_telepon || '',
-            email_pribadi: dbUser.email_pribadi || cached.email_pribadi || profileData.email_pribadi || '',
-            kontak_darurat_nama: dbUser.kontak_darurat_nama || cached.kontak_darurat_nama || profileData.kontak_darurat_nama || '',
-            kontak_darurat_nomor: dbUser.kontak_darurat_nomor || cached.kontak_darurat_nomor || profileData.kontak_darurat_nomor || '',
-            kontak_darurat_hubungan: dbUser.kontak_darurat_hubungan || cached.kontak_darurat_hubungan || profileData.kontak_darurat_hubungan || 'Keluarga',
-            shift: dbUser.shift || cached.shift || profileData.shift || 'Shift Pagi (08:00 - 17:00)',
+            no_telepon: dbUser.no_telepon || cached.no_telepon || prev.no_telepon || '',
+            email_pribadi: dbUser.email_pribadi || cached.email_pribadi || prev.email_pribadi || '',
+            kontak_darurat_nama: dbUser.kontak_darurat_nama || cached.kontak_darurat_nama || prev.kontak_darurat_nama || '',
+            kontak_darurat_nomor: dbUser.kontak_darurat_nomor || cached.kontak_darurat_nomor || prev.kontak_darurat_nomor || '',
+            kontak_darurat_hubungan: dbUser.kontak_darurat_hubungan || cached.kontak_darurat_hubungan || prev.kontak_darurat_hubungan || 'Keluarga',
+            shift: dbUser.shift || cached.shift || prev.shift || 'Shift Pagi (08:00 - 17:00)',
           };
 
           setProfileData(merged);
@@ -127,7 +130,7 @@ const Header = ({ toggleSidebar }) => {
 
     window.addEventListener('userUpdated', handleUserUpdate);
     return () => window.removeEventListener('userUpdated', handleUserUpdate);
-  }, [user?.id]);
+  }, [userId, dispatch]);
 
   // Notifikasi Toast Otomatis di Kanan Atas saat Login jika profil belum lengkap
   useEffect(() => {
@@ -171,7 +174,7 @@ const Header = ({ toggleSidebar }) => {
         }
       });
     }
-  }, [isProfileIncomplete, profileData?.id, missingFields, navigate]);
+  }, [isProfileIncomplete, profileData?.id, profileData.name, missingFields, navigate]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {

@@ -5,7 +5,7 @@ import { BarChart3 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { laporanService } from '../../services/laporanService';
 import { 
-  BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, AreaChart, Area,
+  LineChart, Line, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend
 } from 'recharts';
 
@@ -21,7 +21,7 @@ const Laporan = () => {
     const fetchData = async () => {
       try {
         setLoading(true);
-        const result = await laporanService.getChartData();
+        const result = await laporanService.getChartData(filter);
         setData(result);
       } catch (error) {
         console.error('Error fetching laporan data:', error);
@@ -41,6 +41,13 @@ const Laporan = () => {
     padding: '12px 16px',
     backgroundColor: '#fff',
     fontWeight: 500
+  };
+
+  const trendTitles = {
+    hari: 'Tren Kehadiran Hari Ini',
+    minggu: 'Tren Kehadiran Mingguan',
+    bulan: 'Tren Kehadiran Bulan Ini',
+    tahun: 'Tren Kehadiran Tahun Ini'
   };
 
   return (
@@ -78,7 +85,7 @@ const Laporan = () => {
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
             <Card className="!p-6">
               <CardHeader>
-                <CardTitle>Tren Kehadiran Mingguan</CardTitle>
+                <CardTitle>{trendTitles[filter] || 'Tren Kehadiran'}</CardTitle>
               </CardHeader>
               <div className="h-80 mt-4">
                 <ResponsiveContainer width="100%" height="100%">
@@ -90,6 +97,8 @@ const Laporan = () => {
                     <Legend iconType="circle" wrapperStyle={{fontSize: 12, fontWeight: 600}} />
                     <Line type="monotone" dataKey="hadir" name="Hadir" stroke="#10B981" strokeWidth={4} dot={{r: 4, strokeWidth: 2, fill: '#fff'}} activeDot={{r: 6}} />
                     <Line type="monotone" dataKey="terlambat" name="Terlambat" stroke="#F59E0B" strokeWidth={3} dot={{r: 4, strokeWidth: 2, fill: '#fff'}} activeDot={{r: 6}} />
+                    <Line type="monotone" dataKey="izin" name="Sakit/Izin" stroke="#3B82F6" strokeWidth={2.5} dot={{r: 3, strokeWidth: 2, fill: '#fff'}} activeDot={{r: 5}} />
+                    <Line type="monotone" dataKey="alpha" name="Alpha" stroke="#EF4444" strokeWidth={2.5} dot={{r: 3, strokeWidth: 2, fill: '#fff'}} activeDot={{r: 5}} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>

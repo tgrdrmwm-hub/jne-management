@@ -469,7 +469,7 @@ export const staffService = {
         if (checkRes.data?.user) {
           resetSuccess = true;
         }
-      } catch (e) {
+      } catch {
         // Abaikan
       }
     }

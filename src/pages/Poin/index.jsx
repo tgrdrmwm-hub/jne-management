@@ -10,7 +10,6 @@ import {
   Award,
   Medal,
   Clock,
-  Sparkles,
   CheckCircle2
 } from 'lucide-react';
 

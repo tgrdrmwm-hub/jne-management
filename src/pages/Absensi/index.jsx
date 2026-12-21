@@ -6,10 +6,10 @@ import { Button } from '../../components/ui/Button';
 import { absensiService } from '../../services/absensiService';
 import { staffService } from '../../services/staffService';
 import { poinService } from '../../services/poinService';
-import { Download, FileText, Clock, LogIn, LogOut, Search, UserCheck, PlusCircle, Trash2, Sun, Sunset, ArrowUpDown, Calendar, Pencil } from 'lucide-react';
+import { Download, FileText, Clock, LogIn, LogOut, Search, UserCheck, PlusCircle, Trash2, Sun, Sunset, ArrowUpDown, Pencil } from 'lucide-react';
 import { motion } from 'framer-motion';
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import Swal from 'sweetalert2';
 
@@ -247,7 +247,7 @@ const Absensi = () => {
     doc.text("Laporan Presensi Karyawan JNE", 14, 15);
     doc.setFontSize(10);
     doc.text(`Dicetak pada: ${new Date().toLocaleDateString('id-ID')} | Shift Filter: ${shiftFilter}`, 14, 22);
-    doc.autoTable({
+    autoTable(doc, {
       head: [['Nama Karyawan', 'Tanggal', 'Shift Kerja', 'Jam Masuk', 'Jam Keluar', 'Total Jam', 'Status']],
       body: filteredData.map(item => [
         item.nama, 
@@ -530,14 +530,12 @@ const Absensi = () => {
         showLoaderOnConfirm: true,
         customClass: { popup: 'rounded-2xl' },
         didOpen: () => {
-          let currentMode = 'single';
           const tabSingle = document.getElementById('swal-tab-single');
           const tabBatch = document.getElementById('swal-tab-batch');
           const sectionSingle = document.getElementById('swal-section-single');
           const sectionBatch = document.getElementById('swal-section-batch');
 
           const switchMode = (mode) => {
-            currentMode = mode;
             if (mode === 'single') {
               tabSingle.className = 'flex-1 py-1.5 px-2 rounded-lg text-center transition-all bg-white text-blue-900 shadow-xs font-bold cursor-pointer';
               tabBatch.className = 'flex-1 py-1.5 px-2 rounded-lg text-center transition-all text-slate-500 hover:text-slate-800 cursor-pointer';

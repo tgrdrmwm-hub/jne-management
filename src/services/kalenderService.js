@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { aktivitasService } from './aktivitasService';
+import { getTodayWIB } from '../utils/format';
 
 const STORAGE_KEY = 'jne_kalender_kegiatan';
 
@@ -16,8 +17,6 @@ const LEGACY_DUMMY_TITLES = [
 ];
 
 // Kosong secara default tanpa data dummy
-const getDefaultEvents = () => [];
-
 const getLocalEvents = () => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -70,7 +69,7 @@ export const kalenderService = {
         throw error;
       }
       return data || [];
-    } catch (err) {
+    } catch {
       // Fallback ke localStorage
       let events = getLocalEvents();
 
@@ -101,7 +100,7 @@ export const kalenderService = {
 
   // Ambil kegiatan yang mendatang (Upcoming) untuk Dashboard / Widget
   async getUpcoming(limit = 4) {
-    const today = new Date().toISOString().split('T')[0];
+    const today = getTodayWIB();
     try {
       const { data, error } = await supabase
         .from('kalender_kegiatan')
@@ -114,7 +113,7 @@ export const kalenderService = {
 
       if (error) throw error;
       return data || [];
-    } catch (err) {
+    } catch {
       const events = getLocalEvents();
       return events
         .filter(e => (e.tanggal_mulai >= today || (e.tanggal_selesai && e.tanggal_selesai >= today)) && e.status !== 'Dibatalkan')
@@ -158,7 +157,7 @@ export const kalenderService = {
 
       if (error && (error.message?.includes('schema cache') || error.message?.includes('staff_terlibat'))) {
         // Fallback jika kolom staff_terlibat belum dibuat di Supabase
-        const { staff_terlibat, ...fallbackPayload } = payload;
+        const { staff_terlibat: _unusedStaff, ...fallbackPayload } = payload;
         const res = await supabase
           .from('kalender_kegiatan')
           .insert(fallbackPayload)
@@ -171,7 +170,7 @@ export const kalenderService = {
 
       if (error) throw error;
       result = data;
-    } catch (err) {
+    } catch {
       // LocalStorage fallback
       const events = getLocalEvents();
       result = {
@@ -200,7 +199,7 @@ export const kalenderService = {
   },
 
   // Update kegiatan
-  async update(id, updates, currentUser) {
+  async update(id, updates) {
     let result = null;
     try {
       const { data, error } = await supabase
@@ -212,7 +211,7 @@ export const kalenderService = {
 
       if (error) throw error;
       result = data;
-    } catch (err) {
+    } catch {
       // LocalStorage fallback
       const events = getLocalEvents();
       const index = events.findIndex(e => String(e.id) === String(id));
@@ -237,7 +236,7 @@ export const kalenderService = {
         .eq('id', id);
 
       if (error) throw error;
-    } catch (err) {
+    } catch {
       // LocalStorage fallback
       const events = getLocalEvents();
       const filtered = events.filter(e => String(e.id) !== String(id));
@@ -251,7 +250,7 @@ export const kalenderService = {
   // Ambil ringkasan statistik kegiatan
   async getStats(targetMonth, targetYear) {
     const all = await this.getAll();
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getTodayWIB();
 
     const inMonth = all.filter(e => {
       if (!e.tanggal_mulai) return false;

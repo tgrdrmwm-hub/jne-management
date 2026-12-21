@@ -256,7 +256,7 @@ export const authService = {
     
     for (const u of mockUsers) {
       const email = u.email;
-      const { data, error } = await supabase.auth.signUp({
+      const { error } = await supabase.auth.signUp({
         email,
         password: u.password,
         options: {

@@ -677,7 +677,7 @@ export const emailReminderService = {
               <table role="presentation" cellspacing="0" cellpadding="0" style="margin: 0 auto 10px auto;">
                 <tr>
                   <td align="center" style="border-radius: 10px; background-color: #0F3B73;">
-                    <a href="http://localhost:5173/login" target="_blank" style="font-size: 14px; font-weight: 700; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 10px; display: inline-block;">
+                    <a href="${typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'https://jne.ajscompany.id'}/login" target="_blank" style="font-size: 14px; font-weight: 700; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 10px; display: inline-block;">
                       Masuk ke Sistem JNE &rarr;
                     </a>
                   </td>

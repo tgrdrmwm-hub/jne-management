@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Users, 
@@ -14,7 +14,6 @@ import {
   Phone, 
   AlertCircle, 
   Eye, 
-  HeartHandshake, 
   PhoneCall, 
   MessageCircle, 
   Award,
@@ -33,33 +32,32 @@ import { staffService } from '../../services/staffService';
 import { updateProfile } from '../../store/authSlice';
 import { Input } from '../../components/ui/Input';
 
+const initialForm = {
+  username: '',
+  name: '',
+  role: 'Staff',
+  shift: 'Shift Pagi (08:00 - 17:00)',
+  password: '',
+  no_telepon: '',
+  email_pribadi: '',
+  kontak_darurat_nama: '',
+  kontak_darurat_nomor: '',
+  kontak_darurat_hubungan: 'Orang Tua'
+};
+
 const Staff = () => {
   const dispatch = useDispatch();
   const location = useLocation();
   const { user: currentUser } = useSelector((state) => state.auth);
   
   // Developer dan Owner diizinkan untuk menambah akun baru & mengelola staff lain
-  const isDeveloperOrOwner = currentUser?.role === 'Developer' || currentUser?.role === 'Owner' || !currentUser?.role;
+  const isDeveloperOrOwner = currentUser?.role === 'Developer' || currentUser?.role === 'Owner';
 
   const [staff, setStaff] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [shiftFilter, setShiftFilter] = useState('Semua'); // 'Semua' | 'Pagi' | 'Siang'
-
-  // Initial Form State
-  const initialForm = {
-    username: '',
-    name: '',
-    role: 'Staff',
-    shift: 'Shift Pagi (08:00 - 17:00)',
-    password: '',
-    no_telepon: '',
-    email_pribadi: '',
-    kontak_darurat_nama: '',
-    kontak_darurat_nomor: '',
-    kontak_darurat_hubungan: 'Orang Tua'
-  };
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -126,7 +124,7 @@ const Staff = () => {
       handleOpenModal('edit', myProfile);
       window.history.replaceState({}, document.title);
     }
-  }, [location.state, myProfile]);
+  }, [location.state, myProfile, handleOpenModal]);
 
   const getRoleColor = (role) => {
     switch (role?.toLowerCase()) {
@@ -154,7 +152,7 @@ const Staff = () => {
     }
   };
 
-  const handleOpenModal = (mode, staffData = null) => {
+  const handleOpenModal = useCallback((mode, staffData = null) => {
     setModalMode(mode);
     if (staffData) {
       setSelectedStaff(staffData);
@@ -175,7 +173,7 @@ const Staff = () => {
       setFormData(initialForm);
     }
     setIsModalOpen(true);
-  };
+  }, []);
 
   const handleCloseModal = () => {
     setIsModalOpen(false);

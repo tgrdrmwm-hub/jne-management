@@ -1,13 +1,13 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSelector } from 'react-redux';
-import { 
-  Wallet, 
-  Building2, 
-  PlusCircle, 
-  Trash2, 
-  Search, 
-  Info, 
+import {
+  Wallet,
+  Building2,
+  PlusCircle,
+  Trash2,
+  Search,
+  Info,
   FileSpreadsheet,
   Clock,
   Receipt,
@@ -15,7 +15,6 @@ import {
   Banknote,
   CheckCircle2,
   Scale,
-  Check,
   RotateCcw,
   ShieldCheck,
   Calendar,
@@ -25,7 +24,6 @@ import {
   Lock,
   UserCheck,
   TrendingUp,
-  Percent,
   Minus,
   Plus,
   Download,
@@ -34,8 +32,9 @@ import {
 import Swal from 'sweetalert2';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import { omsetService } from '../../services/omsetService';
+import { getTodayWIB } from '../../utils/format';
 
 export default function Omset() {
   const { user } = useSelector((state) => state.auth);
@@ -44,20 +43,20 @@ export default function Omset() {
 
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
-  
+
   // Navigation Tabs: 'rekap' | 'neraca'
   const [activeTab, setActiveTab] = useState('rekap');
 
   // Filters
   const [dateFilter, setDateFilter] = useState('Semua');
   const [search, setSearch] = useState('');
-  
+
   // Explainer banner collapse toggle
   const [showGuide, setShowGuide] = useState(false);
 
   // Form Initial State (Rekap Hasil Akhir Harian & Laba Bersih)
   const initialForm = {
-    tanggal: new Date().toISOString().split('T')[0],
+    tanggal: getTodayWIB(),
     nama_kantor: 'JNE Ngemplak', // 2 Cabang: JNE Ngemplak & JNE Nusukan
     nilai_ongkir: '', // Hasil / Nilai Transaksi dasar harian
     asuransi: '', // Biaya Asuransi
@@ -117,12 +116,12 @@ export default function Omset() {
     }
 
     setEditingItem(item);
-    const hasilVal = item.hasil_transaksi !== undefined && item.hasil_transaksi !== null 
-      ? item.hasil_transaksi 
+    const hasilVal = item.hasil_transaksi !== undefined && item.hasil_transaksi !== null
+      ? item.hasil_transaksi
       : item.nilai_ongkir;
 
     setFormData({
-      tanggal: item.tanggal || new Date().toISOString().split('T')[0],
+      tanggal: item.tanggal || getTodayWIB(),
       nama_kantor: item.nama_kantor || 'JNE Ngemplak',
       nilai_ongkir: hasilVal !== undefined && hasilVal !== null && hasilVal !== '' ? String(hasilVal) : '',
       asuransi: item.asuransi ? String(item.asuransi) : '',
@@ -232,7 +231,7 @@ export default function Omset() {
       const piutang = Number(item.piutang_customer) || 0;
       const diskon = Number(item.diskon_customer) || 0;
       const bayar = Number(item.bayar_customer) || 0;
-      
+
       const labaBersih = item.laba_bersih !== undefined && item.laba_bersih !== null
         ? Number(item.laba_bersih)
         : (pendapatan - piutang - diskon + bayar);
@@ -265,7 +264,7 @@ export default function Omset() {
     // SISI NERACA SALDO (BALANCE SHEET):
     // 1. Kas Fisik Sisa di Laci = Total Kas Diterima dikurangi HPP yang sudah ditransfer ke pusat
     const kasFisikSisaLaci = totalKasFisik - hppSudahSetor;
-    
+
     // 2. Total Aset Aktiva (Harta Nyata Counter):
     //    Kas Fisik Sisa Laci + Bukti Setoran Pusat Tersalurkan = Total Kas Diterima
     const totalAset = kasFisikSisaLaci + hppSudahSetor;
@@ -314,8 +313,8 @@ export default function Omset() {
       bayar_customer: Number(formData.bayar_customer) || 0
     });
   }, [
-    formData.nilai_ongkir, 
-    formData.asuransi, 
+    formData.nilai_ongkir,
+    formData.asuransi,
     formData.pendapatan_toko,
     formData.piutang_customer,
     formData.diskon_customer,
@@ -433,7 +432,7 @@ export default function Omset() {
     const currentStatus = item.status_setor || 'Belum Setor';
     const isSudahSetor = currentStatus === 'Sudah Setor';
     const newStatus = isSudahSetor ? 'Belum Setor' : 'Sudah Setor';
-    
+
     const confirmTitle = isSudahSetor ? 'Batalkan Status Setoran?' : 'Konfirmasi Setor ke Pusat?';
     const confirmText = isSudahSetor
       ? `Ubah status rekap tanggal "${item.tanggal}" kembali menjadi "Belum Setor"?`
@@ -553,6 +552,7 @@ export default function Omset() {
     exportRows.push({
       'No': 'TOTAL',
       'Tanggal Rekap': '',
+      'Kantor JNE': '',
       'Hasil / Nilai Transaksi (Rp)': summaries.totalHasil,
       'Biaya Asuransi (Rp)': summaries.totalAsuransi,
       'Pendapatan Toko Kotor (Rp)': summaries.totalPendapatanKotor,
@@ -569,7 +569,7 @@ export default function Omset() {
     const worksheet = XLSX.utils.json_to_sheet(exportRows);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Rekap_Keuangan_JNE");
-    XLSX.writeFile(workbook, `Rekap_Keuangan_JNE_${new Date().toISOString().split('T')[0]}.xlsx`);
+    XLSX.writeFile(workbook, `Rekap_Keuangan_JNE_${getTodayWIB()}.xlsx`);
   };
 
   // Konstanta nama bulan Indonesia
@@ -992,8 +992,8 @@ export default function Omset() {
   // Ekspor Excel (.xlsx) per 1 Laporan Rekap Harian
   const exportSingleExcel = (item) => {
     const itemKantor = item.nama_kantor === 'Kantor JNE 1' ? 'JNE Ngemplak' :
-                       (item.nama_kantor === 'Kantor JNE 2' || item.nama_kantor?.toLowerCase() === 'nususkan') ? 'JNE Nusukan' :
-                       (item.nama_kantor || 'JNE Ngemplak');
+      (item.nama_kantor === 'Kantor JNE 2' || item.nama_kantor?.toLowerCase() === 'nususkan') ? 'JNE Nusukan' :
+        (item.nama_kantor || 'JNE Ngemplak');
 
     const pendapatan = Number(item.pendapatan_toko !== undefined ? item.pendapatan_toko : item.komisi_nominal) || 0;
     const piutang = Number(item.piutang_customer) || 0;
@@ -1027,7 +1027,10 @@ export default function Omset() {
       { 'Komponen Rekap Harian': 'TOTAL KAS FISIK DI LACI (Kas Masuk) (Rp)', 'Nilai / Keterangan': kasMasuk },
       { 'Komponen Rekap Harian': '', 'Nilai / Keterangan': '' },
       { 'Komponen Rekap Harian': 'Keterangan / Catatan Closing', 'Nilai / Keterangan': item.catatan || 'Rekap Harian JNE' },
-      { 'Komponen Rekap Harian': 'Waktu Input Data', 'Nilai / Keterangan': item.waktu || '-' },
+      {
+        'Komponen Rekap Harian': 'Waktu Input Data',
+        'Nilai / Keterangan': item.waktu || (item.created_at ? new Date(item.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB' : '-')
+      },
       { 'Komponen Rekap Harian': 'Waktu Ekspor Laporan', 'Nilai / Keterangan': new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) }
     ];
 
@@ -1051,8 +1054,8 @@ export default function Omset() {
   // Ekspor PDF (.pdf) per 1 Laporan Rekap Harian
   const exportSinglePDF = (item) => {
     const itemKantor = item.nama_kantor === 'Kantor JNE 1' ? 'JNE Ngemplak' :
-                       (item.nama_kantor === 'Kantor JNE 2' || item.nama_kantor?.toLowerCase() === 'nususkan') ? 'JNE Nusukan' :
-                       (item.nama_kantor || 'JNE Ngemplak');
+      (item.nama_kantor === 'Kantor JNE 2' || item.nama_kantor?.toLowerCase() === 'nususkan') ? 'JNE Nusukan' :
+        (item.nama_kantor || 'JNE Ngemplak');
 
     const pendapatan = Number(item.pendapatan_toko !== undefined ? item.pendapatan_toko : item.komisi_nominal) || 0;
     const piutang = Number(item.piutang_customer) || 0;
@@ -1099,7 +1102,7 @@ export default function Omset() {
       ['10. TOTAL KAS FISIK DI LACI (Kas Masuk)', formatRupiah(kasMasuk)],
     ];
 
-    doc.autoTable({
+    autoTable(doc, {
       startY: 49,
       head: [['Rincian Komponen Rekapitulasi', 'Nominal (Rp)']],
       body: tableRows,
@@ -1141,8 +1144,8 @@ export default function Omset() {
   // Dialog Pilihan Ekspor per 1 Laporan
   const handleExportSingle = (item) => {
     const itemKantor = item.nama_kantor === 'Kantor JNE 1' ? 'JNE Ngemplak' :
-                       (item.nama_kantor === 'Kantor JNE 2' || item.nama_kantor?.toLowerCase() === 'nususkan') ? 'JNE Nusukan' :
-                       (item.nama_kantor || 'JNE Ngemplak');
+      (item.nama_kantor === 'Kantor JNE 2' || item.nama_kantor?.toLowerCase() === 'nususkan') ? 'JNE Nusukan' :
+        (item.nama_kantor || 'JNE Ngemplak');
 
     const pendapatan = Number(item.pendapatan_toko !== undefined ? item.pendapatan_toko : item.komisi_nominal) || 0;
     const piutang = Number(item.piutang_customer) || 0;
@@ -1206,7 +1209,7 @@ export default function Omset() {
   return (
     <div className="p-3 md:p-6 max-w-7xl mx-auto space-y-4">
       {/* Top Header Banner */}
-      <motion.div 
+      <motion.div
         initial={{ opacity: 0, y: -6 }}
         animate={{ opacity: 1, y: 0 }}
         className="relative z-20 bg-white rounded-2xl p-4 md:p-5 shadow-xs border border-slate-200/90 flex flex-col lg:flex-row gap-4 justify-between items-start lg:items-center"
@@ -1225,11 +1228,10 @@ export default function Omset() {
               <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
                 <UserCheck size={11} className={canSetorKePusat ? "text-emerald-600" : "text-amber-600"} />
                 <span>{user?.name || user?.email || 'User'}</span>
-                <span className={`px-1 py-0.2 rounded text-[9px] font-mono font-bold uppercase ${
-                  canSetorKePusat 
-                    ? 'bg-emerald-100 text-emerald-800' 
-                    : 'bg-amber-100 text-amber-800'
-                }`}>
+                <span className={`px-1 py-0.2 rounded text-[9px] font-mono font-bold uppercase ${canSetorKePusat
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-amber-100 text-amber-800'
+                  }`}>
                   {user?.role || 'Staff'}
                 </span>
               </span>
@@ -1361,11 +1363,10 @@ export default function Omset() {
       <div className="bg-slate-100/90 p-1.5 rounded-2xl flex items-center gap-1 border border-slate-200/80">
         <button
           onClick={() => setActiveTab('rekap')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-            activeTab === 'rekap'
-              ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-              : 'text-slate-500 hover:text-slate-800 hover:bg-white/50'
-          }`}
+          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${activeTab === 'rekap'
+            ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+            : 'text-slate-500 hover:text-slate-800 hover:bg-white/50'
+            }`}
         >
           <Receipt size={15} className={activeTab === 'rekap' ? 'text-blue-600' : 'text-slate-400'} />
           <span>1. Rekap Harian & Setoran Pusat</span>
@@ -1376,11 +1377,10 @@ export default function Omset() {
 
         <button
           onClick={() => setActiveTab('neraca')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-            activeTab === 'neraca'
-              ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-              : 'text-slate-500 hover:text-slate-800 hover:bg-white/50'
-          }`}
+          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${activeTab === 'neraca'
+            ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+            : 'text-slate-500 hover:text-slate-800 hover:bg-white/50'
+            }`}
         >
           <Scale size={15} className={activeTab === 'neraca' ? 'text-emerald-600' : 'text-slate-400'} />
           <span>2. Neraca Keuangan (Balance Sheet)</span>
@@ -1393,7 +1393,7 @@ export default function Omset() {
       {/* Explainer Box: Logika Rekap Harian, Rumus HPP & Laba Bersih */}
       <AnimatePresence>
         {showGuide && (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
@@ -1404,7 +1404,7 @@ export default function Omset() {
                 <Info size={15} />
                 <span>PANDUAN RUMUS REKAP AKHIR HARIAN JNE</span>
               </div>
-              <button 
+              <button
                 onClick={() => setShowGuide(false)}
                 className="text-slate-400 hover:text-white transition-colors p-1"
               >
@@ -1615,12 +1615,12 @@ export default function Omset() {
                     filteredData.map((item) => {
                       const status = item.status_setor || 'Belum Setor';
                       const isSettled = status === 'Sudah Setor';
-                      
+
                       const pendapatan = Number(item.pendapatan_toko !== undefined ? item.pendapatan_toko : item.komisi_nominal) || 0;
                       const piutang = Number(item.piutang_customer) || 0;
                       const diskon = Number(item.diskon_customer) || 0;
                       const bayar = Number(item.bayar_customer) || 0;
-                      
+
                       const labaBersih = item.laba_bersih !== undefined && item.laba_bersih !== null
                         ? Number(item.laba_bersih)
                         : (pendapatan - piutang - diskon + bayar);
@@ -1634,16 +1634,15 @@ export default function Omset() {
                           {/* Tanggal Rekap & Kantor JNE */}
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-1.5 mb-1">
-                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
-                                (item.nama_kantor || '').toLowerCase().includes('nusukan') || (item.nama_kantor || '').toLowerCase().includes('nususkan') || (item.nama_kantor || '').includes('2')
-                                  ? 'bg-purple-50 text-purple-700 border-purple-200'
-                                  : 'bg-blue-50 text-blue-700 border-blue-200'
-                              }`}>
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${(item.nama_kantor || '').toLowerCase().includes('nusukan') || (item.nama_kantor || '').toLowerCase().includes('nususkan') || (item.nama_kantor || '').includes('2')
+                                ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                : 'bg-blue-50 text-blue-700 border-blue-200'
+                                }`}>
                                 <Building2 size={10} className="shrink-0" />
                                 <span>
                                   {item.nama_kantor === 'Kantor JNE 1' ? 'JNE Ngemplak' :
-                                   (item.nama_kantor === 'Kantor JNE 2' || item.nama_kantor?.toLowerCase() === 'nususkan') ? 'JNE Nusukan' :
-                                   (item.nama_kantor || 'JNE Ngemplak')}
+                                    (item.nama_kantor === 'Kantor JNE 2' || item.nama_kantor?.toLowerCase() === 'nususkan') ? 'JNE Nusukan' :
+                                      (item.nama_kantor || 'JNE Ngemplak')}
                                 </span>
                               </span>
                             </div>
@@ -2042,9 +2041,9 @@ export default function Omset() {
               </div>
 
               {/* Scrollable Form Body */}
-              <form 
-                id="form-transaksi-omset" 
-                onSubmit={handleSubmit} 
+              <form
+                id="form-transaksi-omset"
+                onSubmit={handleSubmit}
                 className="overflow-y-auto flex-1 p-4 sm:p-5 space-y-3.5 text-xs"
               >
                 {/* 1. Tanggal Rekap & Kantor JNE */}
@@ -2078,11 +2077,10 @@ export default function Omset() {
                       <button
                         type="button"
                         onClick={() => setFormData(prev => ({ ...prev, nama_kantor: 'JNE Ngemplak' }))}
-                        className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer ${
-                          formData.nama_kantor === 'JNE Ngemplak'
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
+                        className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer ${formData.nama_kantor === 'JNE Ngemplak'
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
                       >
                         <Building2 size={12} />
                         <span>JNE Ngemplak</span>
@@ -2091,11 +2089,10 @@ export default function Omset() {
                       <button
                         type="button"
                         onClick={() => setFormData(prev => ({ ...prev, nama_kantor: 'JNE Nusukan' }))}
-                        className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer ${
-                          formData.nama_kantor === 'JNE Nusukan'
-                            ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
+                        className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer ${formData.nama_kantor === 'JNE Nusukan'
+                          ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
                       >
                         <Building2 size={12} />
                         <span>JNE Nusukan</span>
@@ -2392,11 +2389,10 @@ export default function Omset() {
                   <button
                     type="button"
                     onClick={() => setExportMode('bulanan')}
-                    className={`flex-1 py-1.5 px-3 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      exportMode === 'bulanan'
-                        ? 'bg-white text-emerald-700 shadow-xs'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
+                    className={`flex-1 py-1.5 px-3 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${exportMode === 'bulanan'
+                      ? 'bg-white text-emerald-700 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                      }`}
                   >
                     <Calendar size={13} />
                     <span>Per Bulan</span>
@@ -2404,11 +2400,10 @@ export default function Omset() {
                   <button
                     type="button"
                     onClick={() => setExportMode('tahunan')}
-                    className={`flex-1 py-1.5 px-3 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      exportMode === 'tahunan'
-                        ? 'bg-white text-emerald-700 shadow-xs'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
+                    className={`flex-1 py-1.5 px-3 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${exportMode === 'tahunan'
+                      ? 'bg-white text-emerald-700 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                      }`}
                   >
                     <CalendarRange size={13} />
                     <span>Per Tahun</span>

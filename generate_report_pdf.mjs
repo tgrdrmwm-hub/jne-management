@@ -14,10 +14,8 @@ const pageHeight = doc.internal.pageSize.getHeight();
 
 // Primary Colors
 const primaryColor = [0, 43, 102];      // JNE Blue #002B66
-const secondaryColor = [227, 30, 36];   // JNE Red #E31E24
 const darkText = [30, 41, 59];          // Slate 800
 const lightText = [100, 116, 139];      // Slate 500
-const bgColor = [248, 250, 252];        // Slate 50
 
 // Helper Header & Footer
 const addHeaderFooter = (pageNumber, totalPages) => {

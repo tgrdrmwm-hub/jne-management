@@ -61,7 +61,11 @@ export const router = createBrowserRouter([
       },
       {
         path: 'laporan',
-        element: <Laporan />,
+        element: (
+          <ProtectedRoute allowedRoles={['Owner', 'Developer', 'Admin']}>
+            <Laporan />
+          </ProtectedRoute>
+        ),
       },
       {
         path: 'laporan-harian',
@@ -69,7 +73,11 @@ export const router = createBrowserRouter([
       },
       {
         path: 'laporan-staff',
-        element: <LaporanStaff />,
+        element: (
+          <ProtectedRoute allowedRoles={['Owner', 'Developer', 'Admin']}>
+            <LaporanStaff />
+          </ProtectedRoute>
+        ),
       },
       {
         path: 'staff',

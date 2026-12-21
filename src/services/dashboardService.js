@@ -1,10 +1,11 @@
 import { supabase } from '../lib/supabase';
+import { getTodayWIB } from '../utils/format';
 
 export const dashboardService = {
   // Get statistik dashboard
   async getStats() {
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = getTodayWIB();
       
       // Karyawan Hadir Hari Ini
       const { count: karyawanHadir } = await supabase
@@ -93,14 +94,17 @@ export const dashboardService = {
   async getWeeklyAttendance() {
     try {
       const now = new Date();
+      const todayStr = getTodayWIB(now);
+      const [ny, nm, nd] = todayStr.split('-').map(Number);
+      const baseNow = new Date(ny, nm - 1, nd);
       const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
       const shortDays = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 
-      // Ambil hari Senin dari minggu berjalan
-      const dayOfWeek = now.getDay();
+      // Ambil hari Senin dari minggu berjalan (WIB)
+      const dayOfWeek = baseNow.getDay();
       const distanceToMonday = (dayOfWeek + 6) % 7;
-      const monday = new Date(now);
-      monday.setDate(now.getDate() - distanceToMonday);
+      const monday = new Date(baseNow);
+      monday.setDate(baseNow.getDate() - distanceToMonday);
       monday.setHours(0, 0, 0, 0);
 
       const weekDays = [];
@@ -117,7 +121,7 @@ export const dashboardService = {
           dayName: days[i],
           shortDay: shortDays[i],
           displayDate: `${d.getDate()} ${d.toLocaleDateString('id-ID', { month: 'short' })}`,
-          isToday: dateStr === now.toISOString().split('T')[0]
+          isToday: dateStr === todayStr
         });
       }
 
