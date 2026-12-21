@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSelector } from 'react-redux';
 import { 
@@ -19,6 +19,8 @@ import {
   RotateCcw,
   ShieldCheck,
   Calendar,
+  CalendarRange,
+  ChevronDown,
   AlertCircle,
   Lock,
   UserCheck,
@@ -71,6 +73,15 @@ export default function Omset() {
   const [editingItem, setEditingItem] = useState(null); // null: buat baru, object: sedang mengedit data
   const [formData, setFormData] = useState(initialForm);
   const [kantorFilter, setKantorFilter] = useState('Semua'); // 'Semua' | 'JNE Ngemplak' | 'JNE Nusukan'
+
+  // Dropdown & Modal Export Excel (Semua / Bulanan / Tahunan)
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef(null);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportMode, setExportMode] = useState('bulanan'); // 'bulanan' | 'tahunan'
+  const [exportMonth, setExportMonth] = useState(() => new Date().getMonth() + 1); // 1 - 12
+  const [exportYear, setExportYear] = useState(() => new Date().getFullYear());
+  const [exportKantor, setExportKantor] = useState('Semua');
 
   // Buka modal untuk tambah rekap baru
   const handleOpenCreateModal = () => {
@@ -561,6 +572,404 @@ export default function Omset() {
     XLSX.writeFile(workbook, `Rekap_Keuangan_JNE_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
+  // Konstanta nama bulan Indonesia
+  const BULAN_INDO = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+  ];
+
+  // Helper normalisasi nama cabang & parsing tanggal aman tanpa shift timezone
+  const normalizeKantorName = (item) => {
+    let k = (item?.nama_kantor || item?.kantor || 'JNE Ngemplak').trim();
+    if (k === 'Kantor JNE 1') k = 'JNE Ngemplak';
+    if (k === 'Kantor JNE 2' || k.toLowerCase() === 'nususkan') k = 'JNE Nusukan';
+    return k;
+  };
+
+  const parseDateParts = (dateStr) => {
+    if (!dateStr || typeof dateStr !== 'string') return null;
+    const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (match) {
+      return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
+    }
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return null;
+    return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+  };
+
+  // Helper hitung komponen satu baris transaksi
+  const getRowFinancials = (item) => {
+    const hasil = Number(
+      item.hasil_transaksi !== undefined && item.hasil_transaksi !== null
+        ? item.hasil_transaksi
+        : item.nilai_ongkir
+    ) || 0;
+    const asuransi = Number(item.asuransi) || 0;
+    const pendapatan = Number(
+      item.pendapatan_toko !== undefined ? item.pendapatan_toko : item.komisi_nominal
+    ) || 0;
+    const piutang = Number(item.piutang_customer) || 0;
+    const diskon = Number(item.diskon_customer) || 0;
+    const bayar = Number(item.bayar_customer) || 0;
+    const labaBersih = item.laba_bersih !== undefined && item.laba_bersih !== null
+      ? Number(item.laba_bersih)
+      : (pendapatan - piutang - diskon + bayar);
+    const hpp = Number(item.hpp_pusat) || Math.max(0, (hasil + asuransi) - pendapatan);
+    const kas = Number(item.kas_diterima) || (hasil + asuransi - piutang - diskon + bayar);
+    const status = item.status_setor || 'Belum Setor';
+    return { hasil, asuransi, pendapatan, piutang, diskon, bayar, labaBersih, hpp, kas, status };
+  };
+
+  // Helper agregasi daftar transaksi
+  const aggregateRows = (rows) => {
+    const agg = {
+      count: rows.length,
+      hasil: 0,
+      asuransi: 0,
+      pendapatan: 0,
+      piutang: 0,
+      diskon: 0,
+      bayar: 0,
+      labaBersih: 0,
+      kas: 0,
+      hpp: 0,
+      hppSudahSetor: 0,
+      hppBelumSetor: 0,
+    };
+    rows.forEach((item) => {
+      const f = getRowFinancials(item);
+      agg.hasil += f.hasil;
+      agg.asuransi += f.asuransi;
+      agg.pendapatan += f.pendapatan;
+      agg.piutang += f.piutang;
+      agg.diskon += f.diskon;
+      agg.bayar += f.bayar;
+      agg.labaBersih += f.labaBersih;
+      agg.kas += f.kas;
+      agg.hpp += f.hpp;
+      if (f.status === 'Sudah Setor') {
+        agg.hppSudahSetor += f.hpp;
+      } else {
+        agg.hppBelumSetor += f.hpp;
+      }
+    });
+    return agg;
+  };
+
+  // Daftar tahun yang tersedia dari data + tahun berjalan
+  const availableYears = useMemo(() => {
+    const yearsSet = new Set([new Date().getFullYear()]);
+    data.forEach((item) => {
+      const parts = parseDateParts(item.tanggal);
+      if (parts?.year) yearsSet.add(parts.year);
+    });
+    return Array.from(yearsSet).sort((a, b) => b - a);
+  }, [data]);
+
+  // Buka modal ekspor bulanan / tahunan dengan default periode dari data terbaru
+  const handleOpenPeriodExport = (mode) => {
+    const matchingKantor = kantorFilter || 'Semua';
+    setExportMode(mode);
+    setExportKantor(matchingKantor);
+
+    // Cari tanggal terbaru pada data agar default langsung relevan
+    let latestParts = null;
+    data.forEach((item) => {
+      const parts = parseDateParts(item.tanggal);
+      if (!parts) return;
+      if (
+        !latestParts ||
+        parts.year > latestParts.year ||
+        (parts.year === latestParts.year && parts.month > latestParts.month)
+      ) {
+        latestParts = parts;
+      }
+    });
+
+    if (latestParts) {
+      setExportYear(latestParts.year);
+      setExportMonth(latestParts.month);
+    } else {
+      const now = new Date();
+      setExportYear(now.getFullYear());
+      setExportMonth(now.getMonth() + 1);
+    }
+
+    setExportModalOpen(true);
+  };
+
+  // Tutup dropdown menu ekspor saat klik di luar atau tekan Escape
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onMouseDown = (e) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [exportMenuOpen]);
+
+  // Tutup modal ekspor dengan tombol Escape
+  useEffect(() => {
+    if (!exportModalOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setExportModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [exportModalOpen]);
+
+  // Data preview sesuai pilihan di modal ekspor (bulanan / tahunan + cabang)
+  const exportPreview = useMemo(() => {
+    const rows = data
+      .filter((item) => {
+        const parts = parseDateParts(item.tanggal);
+        if (!parts || parts.year !== Number(exportYear)) return false;
+        if (exportMode === 'bulanan' && parts.month !== Number(exportMonth)) return false;
+        if (exportKantor !== 'Semua') {
+          const itemKantor = normalizeKantorName(item);
+          if (itemKantor.toLowerCase() !== exportKantor.toLowerCase().trim()) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => (a.tanggal || '').localeCompare(b.tanggal || ''));
+
+    const summary = aggregateRows(rows);
+    const activeMonths = new Set(
+      rows.map((r) => parseDateParts(r.tanggal)?.month).filter(Boolean)
+    ).size;
+
+    return { rows, summary, activeMonths };
+  }, [data, exportMode, exportMonth, exportYear, exportKantor]);
+
+  // Helper konversi baris data ke format sheet detail Excel
+  const buildDetailSheetRows = (rows, summary) => {
+    const sheetRows = rows.map((item, idx) => {
+      const f = getRowFinancials(item);
+      return {
+        'No': idx + 1,
+        'Tanggal Rekap': item.tanggal,
+        'Kantor JNE': normalizeKantorName(item),
+        'Hasil / Nilai Transaksi (Rp)': f.hasil,
+        'Biaya Asuransi (Rp)': f.asuransi,
+        'Pendapatan Toko Kotor (Rp)': f.pendapatan,
+        'Piutang Customer (Rp)': f.piutang,
+        'Discount Customer (Rp)': f.diskon,
+        'Bayar Customer (Rp)': f.bayar,
+        'Laba Bersih Toko (Rp)': f.labaBersih,
+        'Total Kas Masuk Laci (Rp)': f.kas,
+        'HPP Setor ke Pusat (Rp)': f.hpp,
+        'Status Setor ke Pusat': f.status,
+        'Catatan Closing': item.catatan || ''
+      };
+    });
+
+    sheetRows.push({
+      'No': 'TOTAL',
+      'Tanggal Rekap': '',
+      'Kantor JNE': '',
+      'Hasil / Nilai Transaksi (Rp)': summary.hasil,
+      'Biaya Asuransi (Rp)': summary.asuransi,
+      'Pendapatan Toko Kotor (Rp)': summary.pendapatan,
+      'Piutang Customer (Rp)': summary.piutang,
+      'Discount Customer (Rp)': summary.diskon,
+      'Bayar Customer (Rp)': summary.bayar,
+      'Laba Bersih Toko (Rp)': summary.labaBersih,
+      'Total Kas Masuk Laci (Rp)': summary.kas,
+      'HPP Setor ke Pusat (Rp)': summary.hpp,
+      'Status Setor ke Pusat': `Sudah: ${formatRupiah(summary.hppSudahSetor)} | Belum: ${formatRupiah(summary.hppBelumSetor)}`,
+      'Catatan Closing': ''
+    });
+
+    return sheetRows;
+  };
+
+  const DETAIL_COL_WIDTHS = [
+    { wch: 7 },  // No
+    { wch: 14 }, // Tanggal
+    { wch: 16 }, // Kantor
+    { wch: 24 }, // Hasil
+    { wch: 18 }, // Asuransi
+    { wch: 24 }, // Pendapatan
+    { wch: 20 }, // Piutang
+    { wch: 20 }, // Diskon
+    { wch: 20 }, // Bayar
+    { wch: 22 }, // Laba Bersih
+    { wch: 22 }, // Kas Masuk
+    { wch: 22 }, // HPP
+    { wch: 34 }, // Status
+    { wch: 28 }, // Catatan
+  ];
+
+  // Eksekusi unduh Excel Bulanan atau Tahunan
+  const handleConfirmPeriodExport = () => {
+    const { rows, summary } = exportPreview;
+    if (rows.length === 0) {
+      Swal.fire({
+        icon: 'info',
+        title: 'Data Kosong',
+        text: exportMode === 'bulanan'
+          ? `Tidak ada data rekap pada bulan ${BULAN_INDO[exportMonth - 1]} ${exportYear}.`
+          : `Tidak ada data rekap pada tahun ${exportYear}.`,
+        customClass: { popup: 'rounded-2xl' }
+      });
+      return;
+    }
+
+    const cabangLabel = exportKantor === 'Semua' ? 'Semua Cabang (Ngemplak & Nusukan)' : exportKantor;
+    const cabangSlug = exportKantor === 'Semua' ? 'Semua_Cabang' : exportKantor.replace(/\s+/g, '_');
+    const waktuCetak = new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB';
+    const workbook = XLSX.utils.book_new();
+
+    if (exportMode === 'bulanan') {
+      const namaBulan = BULAN_INDO[exportMonth - 1];
+
+      // Sheet 1: Detail Harian Bulan Terpilih
+      const detailRows = buildDetailSheetRows(rows, summary);
+      const wsDetail = XLSX.utils.json_to_sheet(detailRows);
+      wsDetail['!cols'] = DETAIL_COL_WIDTHS;
+      XLSX.utils.book_append_sheet(workbook, wsDetail, `${namaBulan}_${exportYear}`.slice(0, 31));
+
+      // Sheet 2: Ringkasan Bulanan
+      const wsSummary = XLSX.utils.json_to_sheet([
+        { 'Keterangan': 'PERIODE LAPORAN', 'Nilai': `${namaBulan} ${exportYear}` },
+        { 'Keterangan': 'CABANG JNE', 'Nilai': cabangLabel },
+        { 'Keterangan': 'JUMLAH DATA REKAP', 'Nilai': `${summary.count} Data` },
+        { 'Keterangan': '', 'Nilai': '' },
+        { 'Keterangan': 'Total Hasil / Nilai Transaksi (Rp)', 'Nilai': summary.hasil },
+        { 'Keterangan': 'Total Biaya Asuransi (Rp)', 'Nilai': summary.asuransi },
+        { 'Keterangan': 'Total Omset Kotor (Hasil + Asuransi) (Rp)', 'Nilai': summary.hasil + summary.asuransi },
+        { 'Keterangan': 'Total Pendapatan Toko Kotor (Rp)', 'Nilai': summary.pendapatan },
+        { 'Keterangan': 'Total Piutang Customer (Rp)', 'Nilai': summary.piutang },
+        { 'Keterangan': 'Total Discount Customer (Rp)', 'Nilai': summary.diskon },
+        { 'Keterangan': 'Total Bayar Customer (Rp)', 'Nilai': summary.bayar },
+        { 'Keterangan': 'TOTAL LABA BERSIH TOKO (Rp)', 'Nilai': summary.labaBersih },
+        { 'Keterangan': 'TOTAL KAS MASUK LACI (Rp)', 'Nilai': summary.kas },
+        { 'Keterangan': '', 'Nilai': '' },
+        { 'Keterangan': 'Total HPP Wajib Setor Pusat (Rp)', 'Nilai': summary.hpp },
+        { 'Keterangan': 'HPP Sudah Setor ke Pusat (Rp)', 'Nilai': summary.hppSudahSetor },
+        { 'Keterangan': 'HPP Belum Setor ke Pusat (Rp)', 'Nilai': summary.hppBelumSetor },
+        { 'Keterangan': '', 'Nilai': '' },
+        { 'Keterangan': 'Waktu Ekspor', 'Nilai': waktuCetak },
+      ]);
+      wsSummary['!cols'] = [{ wch: 42 }, { wch: 36 }];
+      XLSX.utils.book_append_sheet(workbook, wsSummary, 'Ringkasan_Bulanan');
+
+      const fileName = `Rekap_Bulanan_${cabangSlug}_${namaBulan}_${exportYear}.xlsx`;
+      XLSX.writeFile(workbook, fileName);
+      setExportModalOpen(false);
+
+      Swal.fire({
+        icon: 'success',
+        title: 'Ekspor Bulanan Berhasil',
+        text: `File ${fileName} (${summary.count} data) berhasil diunduh.`,
+        timer: 2200,
+        showConfirmButton: false,
+        customClass: { popup: 'rounded-2xl' }
+      });
+    } else {
+      // Sheet 1: Rekap Per Bulan (Januari - Desember)
+      const monthlyRows = BULAN_INDO.map((namaBulan, idx) => {
+        const monthNum = idx + 1;
+        const mRows = rows.filter((item) => parseDateParts(item.tanggal)?.month === monthNum);
+        const mAgg = aggregateRows(mRows);
+        return {
+          'No': monthNum,
+          'Bulan': `${namaBulan} ${exportYear}`,
+          'Jumlah Rekap': mAgg.count,
+          'Hasil / Nilai Transaksi (Rp)': mAgg.hasil,
+          'Biaya Asuransi (Rp)': mAgg.asuransi,
+          'Pendapatan Toko Kotor (Rp)': mAgg.pendapatan,
+          'Piutang Customer (Rp)': mAgg.piutang,
+          'Discount Customer (Rp)': mAgg.diskon,
+          'Bayar Customer (Rp)': mAgg.bayar,
+          'Laba Bersih Toko (Rp)': mAgg.labaBersih,
+          'Total Kas Masuk Laci (Rp)': mAgg.kas,
+          'HPP Setor ke Pusat (Rp)': mAgg.hpp,
+          'HPP Sudah Setor (Rp)': mAgg.hppSudahSetor,
+          'HPP Belum Setor (Rp)': mAgg.hppBelumSetor,
+        };
+      });
+
+      monthlyRows.push({
+        'No': 'TOTAL',
+        'Bulan': `TOTAL TAHUN ${exportYear}`,
+        'Jumlah Rekap': summary.count,
+        'Hasil / Nilai Transaksi (Rp)': summary.hasil,
+        'Biaya Asuransi (Rp)': summary.asuransi,
+        'Pendapatan Toko Kotor (Rp)': summary.pendapatan,
+        'Piutang Customer (Rp)': summary.piutang,
+        'Discount Customer (Rp)': summary.diskon,
+        'Bayar Customer (Rp)': summary.bayar,
+        'Laba Bersih Toko (Rp)': summary.labaBersih,
+        'Total Kas Masuk Laci (Rp)': summary.kas,
+        'HPP Setor ke Pusat (Rp)': summary.hpp,
+        'HPP Sudah Setor (Rp)': summary.hppSudahSetor,
+        'HPP Belum Setor (Rp)': summary.hppBelumSetor,
+      });
+
+      const wsMonthly = XLSX.utils.json_to_sheet(monthlyRows);
+      wsMonthly['!cols'] = [
+        { wch: 7 }, { wch: 20 }, { wch: 13 }, { wch: 24 }, { wch: 18 },
+        { wch: 24 }, { wch: 20 }, { wch: 20 }, { wch: 20 }, { wch: 22 },
+        { wch: 22 }, { wch: 22 }, { wch: 20 }, { wch: 20 },
+      ];
+      XLSX.utils.book_append_sheet(workbook, wsMonthly, `Rekap_Per_Bulan_${exportYear}`.slice(0, 31));
+
+      // Sheet 2: Detail Harian 1 Tahun Penuh
+      const detailRows = buildDetailSheetRows(rows, summary);
+      const wsDetail = XLSX.utils.json_to_sheet(detailRows);
+      wsDetail['!cols'] = DETAIL_COL_WIDTHS;
+      XLSX.utils.book_append_sheet(workbook, wsDetail, `Detail_Harian_${exportYear}`.slice(0, 31));
+
+      // Sheet 3: Ringkasan Tahunan
+      const wsSummary = XLSX.utils.json_to_sheet([
+        { 'Keterangan': 'PERIODE LAPORAN', 'Nilai': `Tahun ${exportYear}` },
+        { 'Keterangan': 'CABANG JNE', 'Nilai': cabangLabel },
+        { 'Keterangan': 'JUMLAH DATA REKAP', 'Nilai': `${summary.count} Data (${exportPreview.activeMonths} Bulan Aktif)` },
+        { 'Keterangan': '', 'Nilai': '' },
+        { 'Keterangan': 'Total Hasil / Nilai Transaksi (Rp)', 'Nilai': summary.hasil },
+        { 'Keterangan': 'Total Biaya Asuransi (Rp)', 'Nilai': summary.asuransi },
+        { 'Keterangan': 'Total Omset Kotor (Hasil + Asuransi) (Rp)', 'Nilai': summary.hasil + summary.asuransi },
+        { 'Keterangan': 'Total Pendapatan Toko Kotor (Rp)', 'Nilai': summary.pendapatan },
+        { 'Keterangan': 'Total Piutang Customer (Rp)', 'Nilai': summary.piutang },
+        { 'Keterangan': 'Total Discount Customer (Rp)', 'Nilai': summary.diskon },
+        { 'Keterangan': 'Total Bayar Customer (Rp)', 'Nilai': summary.bayar },
+        { 'Keterangan': 'TOTAL LABA BERSIH TOKO (Rp)', 'Nilai': summary.labaBersih },
+        { 'Keterangan': 'TOTAL KAS MASUK LACI (Rp)', 'Nilai': summary.kas },
+        { 'Keterangan': '', 'Nilai': '' },
+        { 'Keterangan': 'Total HPP Wajib Setor Pusat (Rp)', 'Nilai': summary.hpp },
+        { 'Keterangan': 'HPP Sudah Setor ke Pusat (Rp)', 'Nilai': summary.hppSudahSetor },
+        { 'Keterangan': 'HPP Belum Setor ke Pusat (Rp)', 'Nilai': summary.hppBelumSetor },
+        { 'Keterangan': '', 'Nilai': '' },
+        { 'Keterangan': 'Waktu Ekspor', 'Nilai': waktuCetak },
+      ]);
+      wsSummary['!cols'] = [{ wch: 42 }, { wch: 36 }];
+      XLSX.utils.book_append_sheet(workbook, wsSummary, 'Ringkasan_Tahunan');
+
+      const fileName = `Rekap_Tahunan_${cabangSlug}_${exportYear}.xlsx`;
+      XLSX.writeFile(workbook, fileName);
+      setExportModalOpen(false);
+
+      Swal.fire({
+        icon: 'success',
+        title: 'Ekspor Tahunan Berhasil',
+        text: `File ${fileName} (${summary.count} data, ${exportPreview.activeMonths} bulan) berhasil diunduh.`,
+        timer: 2200,
+        showConfirmButton: false,
+        customClass: { popup: 'rounded-2xl' }
+      });
+    }
+  };
+
   const formatRupiah = (val) => {
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(val || 0);
   };
@@ -800,7 +1209,7 @@ export default function Omset() {
       <motion.div 
         initial={{ opacity: 0, y: -6 }}
         animate={{ opacity: 1, y: 0 }}
-        className="bg-white rounded-2xl p-4 md:p-5 shadow-xs border border-slate-200/90 flex flex-col md:flex-row gap-4 justify-between items-start md:items-center"
+        className="relative z-20 bg-white rounded-2xl p-4 md:p-5 shadow-xs border border-slate-200/90 flex flex-col lg:flex-row gap-4 justify-between items-start lg:items-center"
       >
         <div className="flex gap-3.5 items-center">
           <div className="w-11 h-11 rounded-xl bg-slate-900 text-blue-400 flex items-center justify-center border border-slate-800 shadow-xs shrink-0">
@@ -831,27 +1240,118 @@ export default function Omset() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 w-full md:w-auto justify-end">
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-start lg:justify-end shrink-0">
           <button
             onClick={() => setShowGuide(!showGuide)}
-            className="px-3 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 border border-slate-200/70 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 border border-slate-200/70 rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             title="Buka panduan rumus hitung HPP dan Laba Bersih"
           >
-            <Info size={14} className="text-blue-600" />
+            <Info size={14} className="text-blue-600 shrink-0" />
             <span className="hidden sm:inline">{showGuide ? 'Tutup Panduan' : 'Panduan Rumus'}</span>
           </button>
-          <button
-            onClick={handleExportExcel}
-            className="px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
-          >
-            <FileSpreadsheet size={14} />
-            <span>Ekspor Excel</span>
-          </button>
+
+          {/* Single Dropdown Button Ekspor Excel */}
+          <div className="relative" ref={exportMenuRef}>
+            <button
+              type="button"
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              aria-expanded={exportMenuOpen}
+              aria-haspopup="menu"
+              className="px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            >
+              <FileSpreadsheet size={14} className="shrink-0" />
+              <span>Ekspor Excel</span>
+              <ChevronDown
+                size={14}
+                className={`shrink-0 transition-transform duration-150 ${exportMenuOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            <AnimatePresence>
+              {exportMenuOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                  transition={{ duration: 0.14 }}
+                  role="menu"
+                  className="absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-lg border border-slate-200/90 p-1.5 z-30"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setExportMenuOpen(false);
+                      handleExportExcel();
+                    }}
+                    className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-emerald-50 transition-colors flex items-start gap-2.5 cursor-pointer group"
+                  >
+                    <div className="w-7 h-7 rounded-lg bg-emerald-50 group-hover:bg-emerald-100 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5">
+                      <FileSpreadsheet size={14} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 group-hover:text-emerald-800">
+                        Ekspor Semua Data
+                      </div>
+                      <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                        Unduh seluruh data yang sedang tampil ({filteredData.length} data)
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setExportMenuOpen(false);
+                      handleOpenPeriodExport('bulanan');
+                    }}
+                    className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-emerald-50 transition-colors flex items-start gap-2.5 cursor-pointer group"
+                  >
+                    <div className="w-7 h-7 rounded-lg bg-blue-50 group-hover:bg-blue-100 border border-blue-200/80 text-blue-700 flex items-center justify-center shrink-0 mt-0.5">
+                      <Calendar size={14} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 group-hover:text-emerald-800">
+                        Ekspor Bulanan
+                      </div>
+                      <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                        Pilih bulan, tahun &amp; cabang (2 sheet)
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setExportMenuOpen(false);
+                      handleOpenPeriodExport('tahunan');
+                    }}
+                    className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-emerald-50 transition-colors flex items-start gap-2.5 cursor-pointer group"
+                  >
+                    <div className="w-7 h-7 rounded-lg bg-slate-100 group-hover:bg-slate-200 border border-slate-200/80 text-slate-700 flex items-center justify-center shrink-0 mt-0.5">
+                      <CalendarRange size={14} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 group-hover:text-emerald-800">
+                        Ekspor Tahunan
+                      </div>
+                      <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                        Rekap Jan–Des &amp; detail 1 tahun (3 sheet)
+                      </div>
+                    </div>
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
           <button
             onClick={handleOpenCreateModal}
-            className="px-3.5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
-            <PlusCircle size={15} />
+            <PlusCircle size={15} className="shrink-0" />
             <span>+ Catat Rekap Harian</span>
           </button>
         </div>
@@ -1834,6 +2334,214 @@ export default function Omset() {
                 >
                   {editingItem ? <Edit3 size={14} /> : <CheckCircle2 size={14} />}
                   <span>{editingItem ? 'Simpan Perubahan' : 'Simpan Rekap Harian'}</span>
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Modal Ekspor Excel Bulanan / Tahunan */}
+      <AnimatePresence>
+        {exportModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setExportModalOpen(false)}
+              className="absolute inset-0 bg-slate-900/50 backdrop-blur-[2px]"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 8 }}
+              transition={{ duration: 0.18 }}
+              className="relative bg-white rounded-2xl shadow-xl border border-slate-200/90 w-full max-w-md overflow-hidden"
+            >
+              {/* Header */}
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                    <FileSpreadsheet size={18} />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      {exportMode === 'bulanan' ? 'Ekspor Excel Bulanan' : 'Ekspor Excel Tahunan'}
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      {exportMode === 'bulanan'
+                        ? 'Unduh detail harian & ringkasan 1 bulan'
+                        : 'Unduh rekap Jan–Des & detail 1 tahun penuh'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExportModalOpen(false)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-lg transition-colors cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="p-5 space-y-4 text-xs">
+                {/* Segmented Switcher Mode */}
+                <div className="bg-slate-100 p-1 rounded-xl flex items-center gap-1 border border-slate-200/80">
+                  <button
+                    type="button"
+                    onClick={() => setExportMode('bulanan')}
+                    className={`flex-1 py-1.5 px-3 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      exportMode === 'bulanan'
+                        ? 'bg-white text-emerald-700 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <Calendar size={13} />
+                    <span>Per Bulan</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExportMode('tahunan')}
+                    className={`flex-1 py-1.5 px-3 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      exportMode === 'tahunan'
+                        ? 'bg-white text-emerald-700 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <CalendarRange size={13} />
+                    <span>Per Tahun</span>
+                  </button>
+                </div>
+
+                {/* Pilihan Periode */}
+                <div className={`grid gap-3 ${exportMode === 'bulanan' ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                  {exportMode === 'bulanan' && (
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Pilih Bulan</label>
+                      <select
+                        value={exportMonth}
+                        onChange={(e) => setExportMonth(Number(e.target.value))}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold bg-white text-slate-800 outline-none focus:border-emerald-500 cursor-pointer"
+                      >
+                        {BULAN_INDO.map((nama, idx) => (
+                          <option key={nama} value={idx + 1}>{nama}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Pilih Tahun</label>
+                    <select
+                      value={exportYear}
+                      onChange={(e) => setExportYear(Number(e.target.value))}
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold bg-white text-slate-800 outline-none focus:border-emerald-500 cursor-pointer"
+                    >
+                      {availableYears.map((yr) => (
+                        <option key={yr} value={yr}>{yr}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Pilihan Cabang */}
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Cabang JNE</label>
+                  <div className="flex items-center gap-2 border border-slate-200 rounded-xl px-3 py-2 bg-white focus-within:border-emerald-500">
+                    <Building2 size={14} className="text-blue-600 shrink-0" />
+                    <select
+                      value={exportKantor}
+                      onChange={(e) => setExportKantor(e.target.value)}
+                      className="w-full text-xs font-semibold bg-transparent text-slate-800 outline-none cursor-pointer"
+                    >
+                      <option value="Semua">Semua Cabang (Ngemplak & Nusukan)</option>
+                      {uniqueKantorList.map((k) => (
+                        <option key={k} value={k}>{k}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Preview Ringkasan Data */}
+                {exportPreview.rows.length > 0 ? (
+                  <div className="rounded-xl border border-slate-200/90 bg-slate-50/80 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between border-b border-slate-200/80 pb-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Pratinjau {exportMode === 'bulanan' ? `${BULAN_INDO[exportMonth - 1]} ${exportYear}` : `Tahun ${exportYear}`}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[10px] tabular-nums">
+                        {exportPreview.summary.count} Data
+                        {exportMode === 'tahunan' ? ` • ${exportPreview.activeMonths} Bln` : ''}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div className="bg-white rounded-lg p-2 border border-slate-200/70">
+                        <div className="text-slate-500 font-medium">Total Hasil</div>
+                        <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
+                          {formatRupiah(exportPreview.summary.hasil)}
+                        </div>
+                      </div>
+                      <div className="bg-white rounded-lg p-2 border border-slate-200/70">
+                        <div className="text-slate-500 font-medium">Kas Masuk Laci</div>
+                        <div className="font-mono font-bold text-emerald-700 tabular-nums mt-0.5">
+                          {formatRupiah(exportPreview.summary.kas)}
+                        </div>
+                      </div>
+                      <div className="bg-white rounded-lg p-2 border border-slate-200/70">
+                        <div className="text-slate-500 font-medium">HPP Setor Pusat</div>
+                        <div className="font-mono font-bold text-rose-600 tabular-nums mt-0.5">
+                          {formatRupiah(exportPreview.summary.hpp)}
+                        </div>
+                      </div>
+                      <div className="bg-white rounded-lg p-2 border border-slate-200/70">
+                        <div className="text-slate-500 font-medium">Laba Bersih Toko</div>
+                        <div className="font-mono font-bold text-amber-700 tabular-nums mt-0.5">
+                          {formatRupiah(exportPreview.summary.labaBersih)}
+                        </div>
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-slate-500 leading-relaxed">
+                      {exportMode === 'bulanan'
+                        ? 'File berisi 2 sheet: detail harian bulan terpilih & ringkasan bulanan.'
+                        : 'File berisi 3 sheet: rekap per bulan (Jan–Des), detail harian 1 tahun, & ringkasan tahunan.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 flex items-start gap-2.5 text-amber-800">
+                    <AlertCircle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                    <div className="text-[11px] leading-relaxed">
+                      Tidak ada data rekap untuk periode{' '}
+                      <strong>
+                        {exportMode === 'bulanan'
+                          ? `${BULAN_INDO[exportMonth - 1]} ${exportYear}`
+                          : `Tahun ${exportYear}`}
+                      </strong>{' '}
+                      ({exportKantor === 'Semua' ? 'Semua Cabang' : exportKantor}). Silakan pilih periode atau cabang lain.
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/90 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setExportModalOpen(false)}
+                  className="px-4 py-2 border border-slate-200 hover:bg-slate-100 text-slate-600 rounded-xl font-semibold transition-colors cursor-pointer text-xs"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmPeriodExport}
+                  disabled={exportPreview.rows.length === 0}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-bold transition-all shadow-xs cursor-pointer text-xs flex items-center gap-1.5"
+                >
+                  <Download size={14} />
+                  <span>
+                    Unduh Excel {exportMode === 'bulanan' ? 'Bulanan' : 'Tahunan'}
+                  </span>
                 </button>
               </div>
             </motion.div>
