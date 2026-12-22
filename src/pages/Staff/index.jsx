@@ -118,6 +118,29 @@ const Staff = () => {
     };
   }, [staff, currentUser]);
 
+  const handleOpenModal = useCallback((mode, staffData = null) => {
+    setModalMode(mode);
+    if (staffData) {
+      setSelectedStaff(staffData);
+      setFormData({
+        username: (staffData.cleanUsername || staffData.username || '').replace(/@umaratax\.com$/i, ''),
+        name: staffData.name || '',
+        role: staffData.role || 'Staff',
+        shift: staffData.shift || 'Shift Pagi (08:00 - 17:00)',
+        password: '',
+        no_telepon: staffData.no_telepon || '',
+        email_pribadi: staffData.email_pribadi || '',
+        kontak_darurat_nama: staffData.kontak_darurat_nama || '',
+        kontak_darurat_nomor: staffData.kontak_darurat_nomor || '',
+        kontak_darurat_hubungan: staffData.kontak_darurat_hubungan || 'Orang Tua'
+      });
+    } else {
+      setSelectedStaff(null);
+      setFormData(initialForm);
+    }
+    setIsModalOpen(true);
+  }, []);
+
   // Otomatis buka modal edit biodata jika diarahkan dari notifikasi kelengkapan profil di kanan atas
   useEffect(() => {
     if (location.state?.openProfile && myProfile) {
@@ -151,29 +174,6 @@ const Staff = () => {
         return <Users size={14} />;
     }
   };
-
-  const handleOpenModal = useCallback((mode, staffData = null) => {
-    setModalMode(mode);
-    if (staffData) {
-      setSelectedStaff(staffData);
-      setFormData({
-        username: (staffData.cleanUsername || staffData.username || '').replace(/@umaratax\.com$/i, ''),
-        name: staffData.name || '',
-        role: staffData.role || 'Staff',
-        shift: staffData.shift || 'Shift Pagi (08:00 - 17:00)',
-        password: '',
-        no_telepon: staffData.no_telepon || '',
-        email_pribadi: staffData.email_pribadi || '',
-        kontak_darurat_nama: staffData.kontak_darurat_nama || '',
-        kontak_darurat_nomor: staffData.kontak_darurat_nomor || '',
-        kontak_darurat_hubungan: staffData.kontak_darurat_hubungan || 'Orang Tua'
-      });
-    } else {
-      setSelectedStaff(null);
-      setFormData(initialForm);
-    }
-    setIsModalOpen(true);
-  }, []);
 
   const handleCloseModal = () => {
     setIsModalOpen(false);
